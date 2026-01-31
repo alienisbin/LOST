@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>迷茫展 - 关系状态看板</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #e0e0e0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        h1 {
+            font-size: 2rem;
+            color: #fff;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            color: #888;
+            font-size: 0.9rem;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .card h2 {
+            font-size: 1.1rem;
+            color: #fff;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 10px;
+        }
+
+        .status-item {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .status-item .count {
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: #fff;
+        }
+
+        .status-item .label {
+            font-size: 0.8rem;
+            color: #888;
+            margin-top: 4px;
+        }
+
+        .status-item.active { border-left: 3px solid #4caf50; }
+        .status-item.pending { border-left: 3px solid #ffc107; }
+        .status-item.stable { border-left: 3px solid #9c27b0; }
+        .status-item.overdue { border-left: 3px solid #f44336; }
+
+        .overdue-list {
+            list-style: none;
+        }
+
+        .overdue-list li {
+            padding: 10px;
+            background: rgba(244, 67, 54, 0.1);
+            border-radius: 6px;
+            margin-bottom: 8px;
+            border-left: 3px solid #f44336;
+        }
+
+        .overdue-list .name {
+            font-weight: bold;
+            color: #fff;
+        }
+
+        .overdue-list .detail {
+            font-size: 0.85rem;
+            color: #888;
+            margin-top: 4px;
+        }
+
+        .ai-advice {
+            white-space: pre-wrap;
+            line-height: 1.8;
+            color: #ccc;
+        }
+
+        .timestamp {
+            text-align: center;
+            color: #666;
+            font-size: 0.8rem;
+            margin-top: 20px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #888;
+        }
+
+        .error {
+            color: #f44336;
+            text-align: center;
+            padding: 20px;
+        }
+
+        @media (max-width: 600px) {
+            .status-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🌊 迷茫展 - 关系看板</h1>
+            <p class="subtitle">外部关系状态一览</p>
+        </header>
+
+        <div id="content">
+            <div class="loading">加载中...</div>
+        </div>
+
+        <div class="timestamp" id="timestamp"></div>
+    </div>
+
+    <script>
+        async function loadReport() {
+            const contentEl = document.getElementById('content');
+            const timestampEl = document.getElementById('timestamp');
+
+            try {
+                const response = await fetch('report.json?' + Date.now());
+                const data = await response.json();
+
+                if (data.error) {
+                    contentEl.innerHTML = `<div class="error">${data.error}</div>`;
+                    return;
+                }
+
+                // 状态统计
+                let statusHtml = '<div class="card"><h2>📊 状态总览</h2><div class="status-grid">';
+
+                const statusMap = {
+                    '🟢 active': { class: 'active', label: 'Active' },
+                    '🟡 pending': { class: 'pending', label: 'Pending' },
+                    '⭐ 稳定': { class: 'stable', label: '稳定' },
+                    '⚪ 观察中': { class: 'pending', label: '观察中' },
+                    '💜 待激活': { class: 'pending', label: '待激活' },
+                    '🟣 即将到来': { class: 'active', label: '即将到来' }
+                };
+
+                for (const [status, info] of Object.entries(data.status_summary || {})) {
+                    const config = statusMap[status] || { class: '', label: status };
+                    statusHtml += `
+                        <div class="status-item ${config.class}">
+                            <div class="count">${info.count}</div>
+                            <div class="label">${status}</div>
+                        </div>
+                    `;
+                }
+                statusHtml += '</div></div>';
+
+                // 超时提醒
+                let overdueHtml = '';
+                if (data.overdue_items && data.overdue_items.length > 0) {
+                    overdueHtml = '<div class="card"><h2>🔴 需要关注（已超时）</h2><ul class="overdue-list">';
+                    for (const item of data.overdue_items) {
+                        overdueHtml += `
+                            <li>
+                                <div class="name">${item.name}</div>
+                                <div class="detail">等待: ${item.waiting_for} | 超时 ${item.overdue_days} 天</div>
+                            </li>
+                        `;
+                    }
+                    overdueHtml += '</ul></div>';
+                }
+
+                // AI 建议
+                let adviceHtml = '';
+                if (data.ai_advice) {
+                    adviceHtml = `
+                        <div class="card">
+                            <h2>💡 AI 建议</h2>
+                            <div class="ai-advice">${data.ai_advice}</div>
+                        </div>
+                    `;
+                }
+
+                contentEl.innerHTML = statusHtml + overdueHtml + adviceHtml;
+                timestampEl.textContent = `最后更新: ${data.generated_at}`;
+
+            } catch (error) {
+                contentEl.innerHTML = `<div class="error">加载失败: ${error.message}<br>请确保 report.json 存在</div>`;
+            }
+        }
+
+        // 加载报告
+        loadReport();
+
+        // 每 5 分钟自动刷新
+        setInterval(loadReport, 5 * 60 * 1000);
+    </script>
+</body>
+</html>
